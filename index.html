@@ -1606,7 +1606,7 @@ body.derby-day{
 
         <h2>Şampiyon Tahmini</h2>
         <ul>
-          <li>Turnuvanın şampiyonunu tahmin edersin — <b style="color:var(--ink)">1 Aralık 2026 20:00'a kadar</b> istediğin kadar değiştirebilirsin, o saatte tahminin kilitlenir.</li>
+          <li>Turnuvanın şampiyonunu tahmin edersin — <b style="color:var(--ink)">31 Aralık 2026 20:00'a kadar</b> istediğin kadar değiştirebilirsin, o saatte tahminin kilitlenir.</li>
           <li>Her takımın getirisi farklıdır: favoriler düşük, sürpriz adaylar yüksek puan getirir. Tuttuğun takım şampiyon olursa o puanı kazanırsın.</li>
           <li>Herkesin şampiyon tahmini lider tablosunda (bayrak + getireceği puan) açıkça görünür.</li>
         </ul>
@@ -1756,7 +1756,7 @@ const STAGE_SCORING = {
 };
 const scoringFor = stage => STAGE_SCORING[stage] || STAGE_SCORING.group;
 
-// ===== ŞAMPİYON TAHMİNİ (1 Aralık 2026 20:00'a kadar değiştirilebilir, sonra kilitlenir) =====
+// ===== ŞAMPİYON TAHMİNİ (31 Aralık 2026 20:00'a kadar değiştirilebilir, sonra kilitlenir) =====
 // Gerçek şampiyonluk oranlarından (bahis sitesi "turnuvayı kazanır" oranları) log-ölçekle
 // 250-1500 puan aralığına haritalanmıştır: PSG (6.00) = 250, Sabah (1000.00) = 1500 (tavan).
 const CHAMPION_POINTS = {
@@ -1772,7 +1772,7 @@ const CHAMPION_POINTS = {
 };
 const CHAMPION_TEAMS = Object.keys(CHAMPION_POINTS)
   .sort((a,b)=> (CHAMPION_POINTS[a]-CHAMPION_POINTS[b]) || (TR[a]||a).localeCompare(TR[b]||b,"tr"));
-const CHAMPION_DEADLINE = new Date(berlinInputToUTCISO("2026-12-01T20:00")); // ŞL şampiyon tahmini son tarihi
+const CHAMPION_DEADLINE = new Date(berlinInputToUTCISO("2026-12-31T20:00")); // ŞL şampiyon tahmini son tarihi
 const championOpen = () => Date.now() < CHAMPION_DEADLINE.getTime();
 
 // Şampiyon seçimini DB'de okunamaz tutmak için basit geri-çevrilebilir kodlama
