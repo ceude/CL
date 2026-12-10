@@ -311,6 +311,7 @@ img,svg,table,video,canvas{max-width:100%}
 .mp.outc{background:var(--outcdim);border-color:rgba(70,182,255,.25)}
 .mp.bad{background:var(--baddim);border-color:rgba(255,81,96,.25)}
 .mp.none{background:#141a17}
+.mp.late{background:var(--baddim);border-color:rgba(255,81,96,.25);border-style:dashed}
 .mpav{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:13px;
   background:linear-gradient(160deg,#1e3c2a,#0e2017);border:1px solid var(--line2);color:#cfe3d6}
 .mpn{font-weight:700;font-size:13px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1008,7 +1009,7 @@ img,svg,table,video,canvas{max-width:100%}
   background:#0f1d15;border:1px solid var(--line2);color:var(--muted)}
 .tc-pts.exact{background:var(--okdim);border-color:rgba(43,213,117,.45);color:var(--ok)}
 .tc-pts.outc{background:var(--outcdim);border-color:rgba(70,182,255,.35);color:#8fd0ff}
-.tc-pts.bad,.tc-pts.none{opacity:.7}
+.tc-pts.bad,.tc-pts.none,.tc-pts.late{opacity:.7}
 .tc-eye{flex:0 0 auto;background:#13261c;border:1px solid var(--line2);color:var(--ink);width:30px;height:30px;
   border-radius:10px;font-size:13px;cursor:pointer;line-height:1}
 .tc-eye:hover{background:#1a3324;border-color:var(--gold)}
@@ -1444,6 +1445,7 @@ body.derby-day{
 .pg.outc{background:var(--outcdim);border-color:rgba(70,182,255,.25)}
 .pg.bad{background:var(--baddim);border-color:rgba(255,81,96,.25)}
 .pg.none{background:#141a17}
+.pg.late{background:var(--baddim);border-color:rgba(255,81,96,.25);border-style:dashed}
 .pg .mt{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .pg .mt small{color:var(--muted);font-weight:600}
 .pg .pp{font-family:'Anton';font-size:15px;letter-spacing:1px;color:#cbe0d2;text-align:center}
@@ -1639,6 +1641,7 @@ body.derby-day{
           <li>Tahminler <b style="color:var(--ink)">Almanya saati</b> (Europe/Berlin) ile çalışır. Maç saati başlayınca skor değiştirilemez.</li>
           <li>İki takımı da belli olmayan maçlara (örn. henüz eşleşmesi netleşmemiş play-off/Son 16 maçı) tahmin yapılamaz — takımlar belli olunca açılır.</li>
           <li>Başkalarının tahminlerini ancak maç başladıktan sonra görebilirsin.</li>
+          <li>Maçın gerçek başlama saatinden <b style="color:var(--ink)">15 dakika sonra</b> kaydedilen tahminler puan almaz; tahmin görünür ama yanında “geç giriş · +0” yazar.</li>
           <li>Lider tablosunda bir isme tıkla → o kişinin tüm tahminlerini, neyde sonucu neyde skoru bildiğini gör.</li>
           <li><b style="color:var(--ink)">Puan eşitliğinde</b> sırasıyla: 1) daha çok tam skor bilen, 2) şampiyonu doğru tahmin eden, 3) eleme turlarında (play-off ve sonrası) daha çok puan toplayan öne geçer. Bunlar da eşitse sıralama aynı kalır.</li>
           <li>Maç oynanırken skorlar <b style="color:var(--ink)">otomatik ve canlı</b> gelir; puanlar maç bitene kadar geçicidir.</li>
@@ -2836,21 +2839,39 @@ function dynamicBonus(m, scoreKey){
   const t=(Math.log(o)-Math.log(lo))/(Math.log(hi)-Math.log(lo));        // v2: log ölçek
   return r10(B + Math.min(1,Math.max(0,t))*(DYN_CAP-B));
 }
+// Geç giriş: maçın GERÇEK başlama saatinden 15 dk sonra kaydedilen tahmin puan almaz.
+// Gerçek saat = veritabanındaki saat ile ESPN fikstür saatinden (results) hangisi erkense o;
+// böylece cl_matches'e yanlış (geç) girilmiş bir saat kilidi açık bıraksa bile yakalanır.
+const LATE_GRACE_MS = 15*60*1000;
+function realKickoffMs(m){
+  let k=new Date(m.kickoff).getTime();
+  const r=results.find(x=>x.kickoff && x.team_home===m.team_home && x.team_away===m.team_away);
+  if(r){ const rk=new Date(r.kickoff).getTime(); if(!isNaN(rk) && rk<k) k=rk; }
+  return k;
+}
+function isLateEntry(pred, m){
+  if(!pred || !pred.updated_at) return false;
+  const t=new Date(pred.updated_at).getTime();
+  return !isNaN(t) && t > realKickoffMs(m) + LATE_GRACE_MS;
+}
 function grade(pred, m){
   if(m.home_score==null || m.away_score==null) return null; // skor yoksa puanlanmaz (biten + canlı dahil)
   if(isDerby(m) && !derbyAllIn()) return {pts:0,type:"void"};   // derbi: herkes katılmadıysa puan yok
   if(!pred) return {pts:0,type:"none"};
   const sc=scoringFor(m.stage);
   const exact = pred.home===m.home_score && pred.away===m.away_score;
+  const so=Math.sign(pred.home-pred.away), ao=Math.sign(m.home_score-m.away_score);
+  // Doğru bilmiş ama geç girmiş: tahmin görünür, puan 0, sayımlara (tam/sonuç/rozet) girmez
+  if((exact || so===ao) && isLateEntry(pred, m)) return {pts:0, type:"late", was: exact?"exact":"outc"};
   if(exact){
     const dyn=dynamicBonus(m, `${m.home_score}-${m.away_score}`);
     if(dyn!=null) return {pts:sc.outc+dyn, type:"exact"};
     return {pts:sc.exact,type:"exact"};
   }
-  const so=Math.sign(pred.home-pred.away), ao=Math.sign(m.home_score-m.away_score);
   if(so===ao) return {pts:sc.outc,type:"outc"};
   return {pts:0,type:"bad"};
 }
+const lateLabel = g => (g.was==="exact"?"SKOR TAM":"SONUÇ")+" · GEÇ GİRİŞ · +0";
 function userTotals(uid){
   let pts=0,exact=0,outc=0,graded=0,picksLocal=0;
   const byMatch={};
@@ -3023,7 +3044,7 @@ async function loadAll(){
   const [mq,pq,allq,cntq]=await Promise.all([
     sb.from("cl_matches").select("*").order("ord"),
     sb.from("cl_predictions").select("*").eq("user_id",session.user.id),
-    sb.from("cl_predictions").select("user_id,match_id,home,away"),
+    sb.from("cl_predictions").select("user_id,match_id,home,away,updated_at"),
     sb.rpc("prediction_counts")
   ]);
   // profiles: champion kolonu henüz yoksa app çökmesin diye yedekli
@@ -3138,6 +3159,7 @@ function matchCard(m, isWeek){
     if(g.type==="exact") pill=`<span class="yp exact">SKOR TAM · +${g.pts}</span>`;
     else if(g.type==="outc") pill=`<span class="yp outc">SONUÇ · +${g.pts}</span>`;
     else if(g.type==="void") pill=`<span class="yp bad">PUAN YOK · katılım eksik</span>`;
+    else if(g.type==="late") pill=`<span class="yp bad" title="Maç başladıktan 15 dk sonra kaydedildi">${lateLabel(g)}</span>`;
     else pill=`<span class="yp bad">0 PUAN</span>`;
     foot=`${yp}${pill}`;
   }else if(inplay){
@@ -3146,6 +3168,7 @@ function matchCard(m, isWeek){
     let pill=`<span class="yp wait">—</span>`;
     if(g && g.type==="exact") pill=`<span class="yp exact">CANLI · +${g.pts}</span>`;
     else if(g && g.type==="outc") pill=`<span class="yp outc">CANLI · +${g.pts}</span>`;
+    else if(g && g.type==="late") pill=`<span class="yp bad" title="Maç başladıktan 15 dk sonra kaydedildi">CANLI · ${lateLabel(g)}</span>`;
     else if(g) pill=`<span class="yp bad">CANLI · 0</span>`;
     foot=`${yp}${pill}`;
   }else if(!m.team_home || !m.team_away){
@@ -3596,9 +3619,10 @@ async function trySave(mid,box){
       {user_id:session.user.id,match_id:mid,home:hv,away:av,updated_at:new Date().toISOString()},
       {onConflict:"user_id,match_id"});
     if(error) throw error;
-    predsMine[mid]={user_id:session.user.id,match_id:mid,home:hv,away:av};
+    predsMine[mid]={user_id:session.user.id,match_id:mid,home:hv,away:av,updated_at:new Date().toISOString()};
     const i=predsAll.findIndex(p=>p.user_id===session.user.id && p.match_id===mid);
-    if(i>=0) predsAll[i]={...predsAll[i],home:hv,away:av}; else predsAll.push({user_id:session.user.id,match_id:mid,home:hv,away:av});
+    const ts=new Date().toISOString();
+    if(i>=0) predsAll[i]={...predsAll[i],home:hv,away:av,updated_at:ts}; else predsAll.push({user_id:session.user.id,match_id:mid,home:hv,away:av,updated_at:ts});
     // Aynı maçın tüm kopyalarını (Maçlar + Tahminlerim sekmesi) eşitle
     document.querySelectorAll(`.si[data-m="${mid}"][data-side="h"]`).forEach(el=>{ el.value=hv; el.classList.add("act"); });
     document.querySelectorAll(`.si[data-m="${mid}"][data-side="a"]`).forEach(el=>{ el.value=av; el.classList.add("act"); });
@@ -3832,7 +3856,7 @@ function openProfile(uid, opts){
     const g=grade(pred,m);
     const cls=g.type;
     const predTxt = pred?`${pred.home}–${pred.away}`:"—";
-    const ptTxt = (g.type==="exact"||g.type==="outc")?"+"+g.pts:"0";
+    const ptTxt = (g.type==="exact"||g.type==="outc")?"+"+g.pts:(g.type==="late"?"0 · geç":"0");
     const stageTxt = m.grp?`Grup ${m.grp}`:(m.label||STAGE_LABEL[m.stage]);
     return `<div class="pg ${cls}">
       <div class="aa"><span class="cap">Sonuç</span>${m.home_score}–${m.away_score}</div>
@@ -4080,7 +4104,7 @@ function matchPredListHTML(m){
   return matchPredRows(m).map(r=>{
     const cls=r.g?r.g.type:"none";
     const predTxt=r.pred?`${r.pred.home}–${r.pred.away}`:"—";
-    const ptTxt=(r.g&&(r.g.type==="exact"||r.g.type==="outc"))?"+"+r.g.pts:"0";
+    const ptTxt=(r.g&&(r.g.type==="exact"||r.g.type==="outc"))?"+"+r.g.pts:(r.g&&r.g.type==="late"?"0 · geç":"0");
     return `<div class="mp ${cls}"><div class="mpav">${esc(initials(r.name))}</div>
       <div class="mpn">${esc(r.name)}</div><div class="mpp">${predTxt}</div><div class="mppt">${ptTxt}</div></div>`;
   }).join("");
