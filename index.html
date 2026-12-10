@@ -268,6 +268,8 @@ img,svg,table,video,canvas{max-width:100%}
 .late-i{display:inline-grid;place-items:center;width:20px;height:20px;margin-left:6px;padding:0;border-radius:50%;
   border:1.5px solid var(--bad);background:transparent;color:var(--bad);font:800 12px/1 Georgia,serif;font-style:italic;cursor:pointer;vertical-align:middle}
 .late-i:hover,.late-i:focus-visible{background:var(--bad);color:#fff;outline:none}
+.late-i.ok{border-color:var(--muted);color:var(--muted)}
+.late-i.ok:hover,.late-i.ok:focus-visible{background:var(--muted);color:#fff}
 .late-tbl{display:grid;gap:6px;margin:4px 0 12px;text-align:left}
 .late-tbl div{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;border-radius:10px;background:var(--panel2);font-size:13px}
 .late-tbl span{color:var(--muted);font-weight:600}
@@ -1649,7 +1651,7 @@ body.derby-day{
           <li>Tahminler <b style="color:var(--ink)">Almanya saati</b> (Europe/Berlin) ile çalışır. Maç saati başlayınca skor değiştirilemez.</li>
           <li>İki takımı da belli olmayan maçlara (örn. henüz eşleşmesi netleşmemiş play-off/Son 16 maçı) tahmin yapılamaz — takımlar belli olunca açılır.</li>
           <li>Başkalarının tahminlerini ancak maç başladıktan sonra görebilirsin.</li>
-          <li>Maçın gerçek başlama saatinden <b style="color:var(--ink)">15 dakika sonra</b> kaydedilen tahminler puan almaz; tahmin görünür ama yanında “geç giriş · +0” yazar.</li>
+          <li><b style="color:var(--ink)">10 Aralık 2026</b> ve sonrasındaki maçlarda: maçın gerçek başlama saatinden <b style="color:var(--ink)">15 dakika sonra</b> kaydedilen tahminler puan almaz; tahmin görünür ama yanında “geç giriş · +0” yazar.</li>
           <li>Lider tablosunda bir isme tıkla → o kişinin tüm tahminlerini, neyde sonucu neyde skoru bildiğini gör.</li>
           <li><b style="color:var(--ink)">Puan eşitliğinde</b> sırasıyla: 1) daha çok tam skor bilen, 2) şampiyonu doğru tahmin eden, 3) eleme turlarında (play-off ve sonrası) daha çok puan toplayan öne geçer. Bunlar da eşitse sıralama aynı kalır.</li>
           <li>Maç oynanırken skorlar <b style="color:var(--ink)">otomatik ve canlı</b> gelir; puanlar maç bitene kadar geçicidir.</li>
@@ -2851,6 +2853,10 @@ function dynamicBonus(m, scoreKey){
 // Gerçek saat = veritabanındaki saat ile ESPN fikstür saatinden (results) hangisi erkense o;
 // böylece cl_matches'e yanlış (geç) girilmiş bir saat kilidi açık bıraksa bile yakalanır.
 const LATE_GRACE_MS = 15*60*1000;
+// Kural 10 Aralık 2026 (Almanya saati) ve sonrasında başlayan maçlara uygulanır.
+// Daha önceki maçlardaki geç kayıtların puanı geçerli kalır; sadece "i" düğmesi gösterilir.
+const LATE_RULE_FROM = new Date("2026-12-09T23:00:00Z").getTime();
+const LATE_RULE_LABEL = "10 Aralık 2026";
 function realKickoffMs(m){
   let k=new Date(m.kickoff).getTime();
   const r=results.find(x=>x.kickoff && x.team_home===m.team_home && x.team_away===m.team_away);
@@ -2870,19 +2876,21 @@ function grade(pred, m){
   const exact = pred.home===m.home_score && pred.away===m.away_score;
   const so=Math.sign(pred.home-pred.away), ao=Math.sign(m.home_score-m.away_score);
   // Doğru bilmiş ama geç girmiş: tahmin görünür, puan 0, sayımlara (tam/sonuç/rozet) girmez
-  if((exact || so===ao) && isLateEntry(pred, m)) return {pts:0, type:"late", was: exact?"exact":"outc"};
+  const late = (exact || so===ao) && isLateEntry(pred, m);
+  if(late && realKickoffMs(m) >= LATE_RULE_FROM) return {pts:0, type:"late", was: exact?"exact":"outc"};
+  // late=true ama kural öncesi maç: puan geçerli, yanında yalnızca "i" düğmesi çıkar
   if(exact){
     const dyn=dynamicBonus(m, `${m.home_score}-${m.away_score}`);
-    if(dyn!=null) return {pts:sc.outc+dyn, type:"exact"};
-    return {pts:sc.exact,type:"exact"};
+    if(dyn!=null) return {pts:sc.outc+dyn, type:"exact", late};
+    return {pts:sc.exact,type:"exact", late};
   }
-  if(so===ao) return {pts:sc.outc,type:"outc"};
+  if(so===ao) return {pts:sc.outc,type:"outc", late};
   return {pts:0,type:"bad"};
 }
 const lateLabel = g => (g.was==="exact"?"SKOR TAM":"SONUÇ")+" · GEÇ GİRİŞ · +0";
 // "i" düğmesi: geç girişin ayrıntısını açar (maçın Almanya başlama saati, kaydın giriş saati)
-const lateInfoBtn = (mid, uid) =>
-  `<button class="late-i" data-latei="${mid}" data-lateu="${esc(uid)}" aria-label="Geç giriş ayrıntısı" title="Neden geçersiz?">i</button>`;
+const lateInfoBtn = (mid, uid, ok) =>
+  `<button class="late-i${ok?" ok":""}" data-latei="${mid}" data-lateu="${esc(uid)}" aria-label="Geç giriş ayrıntısı" title="Geç giriş ayrıntısı">i</button>`;
 function showLateInfo(mid, uid){
   const m=matches.find(x=>x.id===mid); if(!m) return;
   const p=predsAll.find(x=>x.match_id===mid && x.user_id===uid) || (uid===session.user.id ? predsMine[mid] : null);
@@ -2891,14 +2899,19 @@ function showLateInfo(mid, uid){
   const mins=Math.max(0, Math.round((saved-real)/60000));
   const fmt=t=>new Date(t).toLocaleString("tr-TR",{timeZone:TZ,day:"numeric",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit"});
   const wrongKick = new Date(m.kickoff).getTime() > real;   // sitedeki saat gerçeğinden geç girilmiş mi
-  const note = wrongKick
+  const before = real < LATE_RULE_FROM;                       // kural yürürlüğe girmeden önceki maç: puan geçerli
+  const note = before
+    ? (wrongKick ? "Maç başlangıç saati siteye yanlış yazıldığı için skor girişi kilitlenme saatinde kilitlenemedi. " : "")
+      + `Geç giriş kuralı ${LATE_RULE_LABEL} ve sonrasındaki maçlara uygulanır; bu nedenle bu maçtaki puan geçerli sayıldı.`
+    : wrongKick
     ? "Maç başlangıç saati siteye yanlış yazıldığı için skor girişi kilitlenme saatinde kilitlenemedi. Bu nedenle, ek önlem olarak gerçek başlangıç saatinden sonra yapılan kayıtlar geçersiz sayıldı."
     : "Maçın gerçek başlangıç saatinden 15 dakika sonra yapılan kayıtlar geçersiz sayılır.";
+  const icCol = before ? "var(--gold, #f5b301)" : "var(--bad)";
   showPopup(`
     <button class="x" id="popupClose">✕</button>
-    <div class="pop-ic"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="var(--bad)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5M12 2.5V5"/></svg></div>
-    <h3 class="pop-h">Skor geçersiz</h3>
-    <p class="pop-p"><b>Maç başladıktan ${mins} dakika sonra skor girildi.</b> Bu nedenle skor geçersiz.</p>
+    <div class="pop-ic"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="${icCol}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5M12 2.5V5"/></svg></div>
+    <h3 class="pop-h">${before?"Geç giriş":"Skor geçersiz"}</h3>
+    <p class="pop-p"><b>Maç başladıktan ${mins} dakika sonra skor girildi.</b> ${before?"Puan geçerli sayıldı.":"Bu nedenle skor geçersiz."}</p>
     <div class="late-tbl">
       <div><span>Maç</span><b>${esc(trName(m.team_home))} – ${esc(trName(m.team_away))}</b></div>
       <div><span>Tahmin</span><b>${p.home}–${p.away}</b></div>
@@ -3192,8 +3205,8 @@ function matchCard(m, isWeek){
     const g=grade(pred||null,m);
     const yp = pred?`<span class="yourpred">Tahminin: ${pred.home}–${pred.away}</span>`:`<span style="color:var(--muted)">Tahmin yapmadın</span>`;
     let pill="";
-    if(g.type==="exact") pill=`<span class="yp exact">SKOR TAM · +${g.pts}</span>`;
-    else if(g.type==="outc") pill=`<span class="yp outc">SONUÇ · +${g.pts}</span>`;
+    if(g.type==="exact") pill=`<span class="yp exact">SKOR TAM · +${g.pts}</span>${g.late?lateInfoBtn(m.id, session.user.id, true):""}`;
+    else if(g.type==="outc") pill=`<span class="yp outc">SONUÇ · +${g.pts}</span>${g.late?lateInfoBtn(m.id, session.user.id, true):""}`;
     else if(g.type==="void") pill=`<span class="yp bad">PUAN YOK · katılım eksik</span>`;
     else if(g.type==="late") pill=`<span class="yp bad" title="Maç başladıktan 15 dk sonra kaydedildi">${lateLabel(g)}</span>${lateInfoBtn(m.id, session.user.id)}`;
     else pill=`<span class="yp bad">0 PUAN</span>`;
@@ -3202,8 +3215,8 @@ function matchCard(m, isWeek){
     const g=grade(pred||null,m);
     const yp = pred?`<span class="yourpred">Tahminin: ${pred.home}–${pred.away}</span>`:`<span style="color:var(--muted)">Tahmin yapmadın</span>`;
     let pill=`<span class="yp wait">—</span>`;
-    if(g && g.type==="exact") pill=`<span class="yp exact">CANLI · +${g.pts}</span>`;
-    else if(g && g.type==="outc") pill=`<span class="yp outc">CANLI · +${g.pts}</span>`;
+    if(g && g.type==="exact") pill=`<span class="yp exact">CANLI · +${g.pts}</span>${g.late?lateInfoBtn(m.id, session.user.id, true):""}`;
+    else if(g && g.type==="outc") pill=`<span class="yp outc">CANLI · +${g.pts}</span>${g.late?lateInfoBtn(m.id, session.user.id, true):""}`;
     else if(g && g.type==="late") pill=`<span class="yp bad" title="Maç başladıktan 15 dk sonra kaydedildi">CANLI · ${lateLabel(g)}</span>${lateInfoBtn(m.id, session.user.id)}`;
     else if(g) pill=`<span class="yp bad">CANLI · 0</span>`;
     foot=`${yp}${pill}`;
@@ -3892,7 +3905,7 @@ function openProfile(uid, opts){
     const g=grade(pred,m);
     const cls=g.type;
     const predTxt = pred?`${pred.home}–${pred.away}`:"—";
-    const ptTxt = (g.type==="exact"||g.type==="outc")?"+"+g.pts:(g.type==="late"?"0 · geç"+lateInfoBtn(m.id, uid):"0");
+    const ptTxt = (g.type==="exact"||g.type==="outc")?"+"+g.pts+(g.late?lateInfoBtn(m.id, uid, true):""):(g.type==="late"?"0 · geç"+lateInfoBtn(m.id, uid):"0");
     const stageTxt = m.grp?`Grup ${m.grp}`:(m.label||STAGE_LABEL[m.stage]);
     return `<div class="pg ${cls}">
       <div class="aa"><span class="cap">Sonuç</span>${m.home_score}–${m.away_score}</div>
@@ -4140,7 +4153,7 @@ function matchPredListHTML(m){
   return matchPredRows(m).map(r=>{
     const cls=r.g?r.g.type:"none";
     const predTxt=r.pred?`${r.pred.home}–${r.pred.away}`:"—";
-    const ptTxt=(r.g&&(r.g.type==="exact"||r.g.type==="outc"))?"+"+r.g.pts:(r.g&&r.g.type==="late"?"0 · geç"+lateInfoBtn(m.id, r.pred.user_id):"0");
+    const ptTxt=(r.g&&(r.g.type==="exact"||r.g.type==="outc"))?"+"+r.g.pts+(r.g.late?lateInfoBtn(m.id, r.pred.user_id, true):""):(r.g&&r.g.type==="late"?"0 · geç"+lateInfoBtn(m.id, r.pred.user_id):"0");
     return `<div class="mp ${cls}"><div class="mpav">${esc(initials(r.name))}</div>
       <div class="mpn">${esc(r.name)}</div><div class="mpp">${predTxt}</div><div class="mppt">${ptTxt}</div></div>`;
   }).join("");
