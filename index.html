@@ -265,6 +265,14 @@ img,svg,table,video,canvas{max-width:100%}
 .yp.exact{background:var(--okdim);color:var(--ok)}
 .yp.outc{background:var(--outcdim);color:var(--outc)}
 .yp.bad{background:var(--baddim);color:var(--bad)}
+.late-i{display:inline-grid;place-items:center;width:20px;height:20px;margin-left:6px;padding:0;border-radius:50%;
+  border:1.5px solid var(--bad);background:transparent;color:var(--bad);font:800 12px/1 Georgia,serif;font-style:italic;cursor:pointer;vertical-align:middle}
+.late-i:hover,.late-i:focus-visible{background:var(--bad);color:#fff;outline:none}
+.late-tbl{display:grid;gap:6px;margin:4px 0 12px;text-align:left}
+.late-tbl div{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;border-radius:10px;background:var(--panel2);font-size:13px}
+.late-tbl span{color:var(--muted);font-weight:600}
+.late-tbl b{text-align:right}
+.late-note{font-size:12px;line-height:1.5;color:var(--muted);margin:0 0 14px;text-align:left;border-top:1px solid var(--line);padding-top:10px}
 .yp.wait{background:#1b2620;color:var(--muted)}
 /* Mobil: flex/grid'in "otomatik küçülsün" hesabına güvenmek yerine SABİT üst sınırlar —
    tarayıcı hesaplamasından bağımsız, garanti taşmaz. */
@@ -2872,6 +2880,34 @@ function grade(pred, m){
   return {pts:0,type:"bad"};
 }
 const lateLabel = g => (g.was==="exact"?"SKOR TAM":"SONUÇ")+" · GEÇ GİRİŞ · +0";
+// "i" düğmesi: geç girişin ayrıntısını açar (maçın Almanya başlama saati, kaydın giriş saati)
+const lateInfoBtn = (mid, uid) =>
+  `<button class="late-i" data-latei="${mid}" data-lateu="${esc(uid)}" aria-label="Geç giriş ayrıntısı" title="Neden geçersiz?">i</button>`;
+function showLateInfo(mid, uid){
+  const m=matches.find(x=>x.id===mid); if(!m) return;
+  const p=predsAll.find(x=>x.match_id===mid && x.user_id===uid) || (uid===session.user.id ? predsMine[mid] : null);
+  if(!p || !p.updated_at) return;
+  const real=realKickoffMs(m), saved=new Date(p.updated_at).getTime();
+  const mins=Math.max(0, Math.round((saved-real)/60000));
+  const fmt=t=>new Date(t).toLocaleString("tr-TR",{timeZone:TZ,day:"numeric",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit"});
+  const wrongKick = new Date(m.kickoff).getTime() > real;   // sitedeki saat gerçeğinden geç girilmiş mi
+  const note = wrongKick
+    ? "Maç başlangıç saati siteye yanlış yazıldığı için skor girişi kilitlenme saatinde kilitlenemedi. Bu nedenle, ek önlem olarak gerçek başlangıç saatinden sonra yapılan kayıtlar geçersiz sayıldı."
+    : "Maçın gerçek başlangıç saatinden 15 dakika sonra yapılan kayıtlar geçersiz sayılır.";
+  showPopup(`
+    <button class="x" id="popupClose">✕</button>
+    <div class="pop-ic"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="var(--bad)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5M12 2.5V5"/></svg></div>
+    <h3 class="pop-h">Skor geçersiz</h3>
+    <p class="pop-p"><b>Maç başladıktan ${mins} dakika sonra skor girildi.</b> Bu nedenle skor geçersiz.</p>
+    <div class="late-tbl">
+      <div><span>Maç</span><b>${esc(trName(m.team_home))} – ${esc(trName(m.team_away))}</b></div>
+      <div><span>Tahmin</span><b>${p.home}–${p.away}</b></div>
+      <div><span>Maç başlangıcı (Almanya)</span><b>${fmt(real)}</b></div>
+      <div><span>Kaydın giriş saati (Almanya)</span><b>${fmt(saved)}</b></div>
+    </div>
+    <p class="late-note">${note}</p>
+    <button class="pop-btn" id="popupClose2">Tamam</button>`);
+}
 function userTotals(uid){
   let pts=0,exact=0,outc=0,graded=0,picksLocal=0;
   const byMatch={};
@@ -3159,7 +3195,7 @@ function matchCard(m, isWeek){
     if(g.type==="exact") pill=`<span class="yp exact">SKOR TAM · +${g.pts}</span>`;
     else if(g.type==="outc") pill=`<span class="yp outc">SONUÇ · +${g.pts}</span>`;
     else if(g.type==="void") pill=`<span class="yp bad">PUAN YOK · katılım eksik</span>`;
-    else if(g.type==="late") pill=`<span class="yp bad" title="Maç başladıktan 15 dk sonra kaydedildi">${lateLabel(g)}</span>`;
+    else if(g.type==="late") pill=`<span class="yp bad" title="Maç başladıktan 15 dk sonra kaydedildi">${lateLabel(g)}</span>${lateInfoBtn(m.id, session.user.id)}`;
     else pill=`<span class="yp bad">0 PUAN</span>`;
     foot=`${yp}${pill}`;
   }else if(inplay){
@@ -3168,7 +3204,7 @@ function matchCard(m, isWeek){
     let pill=`<span class="yp wait">—</span>`;
     if(g && g.type==="exact") pill=`<span class="yp exact">CANLI · +${g.pts}</span>`;
     else if(g && g.type==="outc") pill=`<span class="yp outc">CANLI · +${g.pts}</span>`;
-    else if(g && g.type==="late") pill=`<span class="yp bad" title="Maç başladıktan 15 dk sonra kaydedildi">CANLI · ${lateLabel(g)}</span>`;
+    else if(g && g.type==="late") pill=`<span class="yp bad" title="Maç başladıktan 15 dk sonra kaydedildi">CANLI · ${lateLabel(g)}</span>${lateInfoBtn(m.id, session.user.id)}`;
     else if(g) pill=`<span class="yp bad">CANLI · 0</span>`;
     foot=`${yp}${pill}`;
   }else if(!m.team_home || !m.team_away){
@@ -3856,7 +3892,7 @@ function openProfile(uid, opts){
     const g=grade(pred,m);
     const cls=g.type;
     const predTxt = pred?`${pred.home}–${pred.away}`:"—";
-    const ptTxt = (g.type==="exact"||g.type==="outc")?"+"+g.pts:(g.type==="late"?"0 · geç":"0");
+    const ptTxt = (g.type==="exact"||g.type==="outc")?"+"+g.pts:(g.type==="late"?"0 · geç"+lateInfoBtn(m.id, uid):"0");
     const stageTxt = m.grp?`Grup ${m.grp}`:(m.label||STAGE_LABEL[m.stage]);
     return `<div class="pg ${cls}">
       <div class="aa"><span class="cap">Sonuç</span>${m.home_score}–${m.away_score}</div>
@@ -4104,7 +4140,7 @@ function matchPredListHTML(m){
   return matchPredRows(m).map(r=>{
     const cls=r.g?r.g.type:"none";
     const predTxt=r.pred?`${r.pred.home}–${r.pred.away}`:"—";
-    const ptTxt=(r.g&&(r.g.type==="exact"||r.g.type==="outc"))?"+"+r.g.pts:(r.g&&r.g.type==="late"?"0 · geç":"0");
+    const ptTxt=(r.g&&(r.g.type==="exact"||r.g.type==="outc"))?"+"+r.g.pts:(r.g&&r.g.type==="late"?"0 · geç"+lateInfoBtn(m.id, r.pred.user_id):"0");
     return `<div class="mp ${cls}"><div class="mpav">${esc(initials(r.name))}</div>
       <div class="mpn">${esc(r.name)}</div><div class="mpp">${predTxt}</div><div class="mppt">${ptTxt}</div></div>`;
   }).join("");
@@ -6416,6 +6452,7 @@ function bindStaticUI(){
   document.addEventListener("click",e=>{ const b=e.target.closest("[data-allpreds]"); if(b) openMatchPreds(+b.dataset.allpreds); });
   document.addEventListener("click",e=>{ const b=e.target.closest("[data-cmt]"); if(b) toggleComments(+b.dataset.cmt); });
   document.addEventListener("click",e=>{ const b=e.target.closest("[data-odds]"); if(b) showOddsTable(+b.dataset.odds); });
+  document.addEventListener("click",e=>{ const b=e.target.closest("[data-latei]"); if(!b) return; e.preventDefault(); e.stopPropagation(); showLateInfo(+b.dataset.latei, b.dataset.lateu); }, true);
   document.addEventListener("click",e=>{ if(e.target.closest("[data-qflock]")) showQFLockPopup(); });
   document.addEventListener("click",e=>{ const t=e.target.closest(".team.clickable[data-team]"); if(t) openTeamCard(t.dataset.team); });
   document.addEventListener("click",e=>{ const t=e.target.closest("[data-stteam]"); if(t) openTeamCard(t.dataset.stteam); });
